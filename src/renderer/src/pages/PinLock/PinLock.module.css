@@ -1,0 +1,142 @@
+.container {
+  width: 100%;
+  height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg-deep);
+  padding: var(--sp-6);
+}
+
+.card {
+  width: 360px;
+  max-width: 100%;
+  padding: var(--sp-8);
+  background: var(--bg-base);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-lg);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--sp-4);
+  animation: scaleIn 0.25s var(--ease-out);
+}
+
+.shake {
+  animation: shake 0.45s ease-in-out;
+}
+
+.avatar {
+  width: 56px;
+  height: 56px;
+  border-radius: var(--radius-full);
+  background: var(--accent-600);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: white;
+}
+
+.userName {
+  font-size: var(--text-xl);
+  font-weight: var(--font-semibold);
+}
+
+.subtitle {
+  font-size: var(--text-sm);
+  color: var(--fg-tertiary);
+  margin-top: -8px;
+}
+
+.pinDisplay {
+  display: flex;
+  gap: var(--sp-2);
+  margin: var(--sp-2) 0;
+}
+
+.pinDot {
+  width: 40px;
+  height: 40px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-default);
+  background: var(--bg-elevated);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: border-color var(--duration-fast) var(--ease-out);
+}
+
+.pinDot.filled {
+  border-color: var(--accent-500);
+}
+
+.dot {
+  width: 10px;
+  height: 10px;
+  border-radius: var(--radius-full);
+  background: var(--accent-600);
+  animation: scaleIn 0.15s var(--ease-out);
+}
+
+.error {
+  font-size: var(--text-sm);
+  color: var(--danger-600);
+  padding: var(--sp-1) var(--sp-3);
+  background: var(--danger-50);
+  border-radius: var(--radius-md);
+}
+
+[data-theme='dark'] .error {
+  background: rgba(239, 68, 68, 0.1);
+  color: #f87171;
+}
+
+.keypad {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: var(--sp-2);
+  width: 100%;
+}
+
+.key {
+  height: 48px;
+  font-size: var(--text-lg);
+  font-weight: var(--font-medium);
+  color: var(--fg-primary);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background var(--duration-fast) var(--ease-out);
+}
+
+.key:hover {
+  background: var(--bg-surface);
+}
+
+.key:active {
+  opacity: 0.85;
+}
+
+.keyAction {
+  font-size: var(--text-base);
+  color: var(--fg-tertiary);
+}
+
+.switchUser {
+  background: none;
+  border: none;
+  color: var(--accent-600);
+  font-size: var(--text-sm);
+  cursor: pointer;
+  margin-top: var(--sp-1);
+  font-weight: var(--font-medium);
+}
+
+.switchUser:hover {
+  text-decoration: underline;
+}

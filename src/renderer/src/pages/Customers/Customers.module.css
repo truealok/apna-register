@@ -1,0 +1,34 @@
+.page { display: flex; flex-direction: column; gap: var(--sp-5); animation: fadeIn 0.4s ease-out; }
+.header { display: flex; justify-content: space-between; align-items: center; }
+.title { font-size: var(--text-2xl); font-weight: var(--font-bold); display: flex; align-items: center; gap: var(--sp-2); }
+.subtitle { font-size: var(--text-sm); color: var(--fg-tertiary); margin-top: 2px; }
+.filters { display: flex; gap: var(--sp-3); align-items: center; flex-wrap: wrap; }
+.searchBox { position: relative; flex: 1; min-width: 250px; }
+.searchIcon { position: absolute; left: var(--sp-3); top: 50%; transform: translateY(-50%); color: var(--fg-muted); pointer-events: none; }
+.searchInput { width: 100%; padding: var(--sp-2) var(--sp-3) var(--sp-2) var(--sp-10); font-size: var(--text-base); background: var(--bg-raised); border: 1px solid var(--border-default); border-radius: var(--radius-lg); color: var(--fg-primary); transition: all var(--duration-normal) var(--ease-out); }
+.searchInput:focus { outline: none; border-color: var(--accent-500); box-shadow: 0 0 0 3px var(--accent-100); }
+.select { padding: var(--sp-2) var(--sp-3); background: var(--bg-raised); border: 1px solid var(--border-default); border-radius: var(--radius-lg); color: var(--fg-primary); font-size: var(--text-sm); min-width: 160px; }
+.toggle { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--text-sm); color: var(--fg-secondary); cursor: pointer; }
+.toggle input { accent-color: var(--accent-500); }
+.tableCard { padding: 0; overflow: hidden; }
+.itemName { line-height: 1.3; }
+.barcode { font-size: var(--text-xs); color: var(--fg-muted); font-family: monospace; }
+.lowStock { color: var(--danger-400); font-weight: var(--font-semibold); }
+.goodStock { color: var(--success-400); font-weight: var(--font-medium); }
+.actions { display: flex; gap: var(--sp-1); }
+
+/* Modal */
+.overlay { position: fixed; inset: 0; background: rgba(15,23,42,0.45); display: flex; align-items: flex-start; justify-content: center; padding: 24px; overflow-y: auto; z-index: 1000; animation: fadeIn 0.15s ease-out; }
+.modal { width: 100%; max-width: 700px; max-height: calc(100vh - 48px); overflow-y: auto; background: var(--bg-base); border: 1px solid var(--border-default); border-radius: var(--radius-xl); padding: var(--sp-6); margin: auto; animation: scaleIn 0.2s ease-out; }
+.modalHeader { display: flex; justify-content: space-between; align-items: center; margin-bottom: var(--sp-4); }
+.modalHeader h2 { font-size: var(--text-xl); font-weight: var(--font-semibold); }
+.modalFooter { display: flex; justify-content: flex-end; gap: var(--sp-3); margin-top: var(--sp-5); padding-top: var(--sp-4); border-top: 1px solid var(--border-subtle); }
+.error { color: var(--danger-400); font-size: var(--text-sm); padding: var(--sp-2) var(--sp-3); background: rgba(239,68,68,0.08); border-radius: var(--radius-md); margin-bottom: var(--sp-3); }
+
+/* Form */
+.formGrid { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-4); }
+.formGrid label { display: block; font-size: var(--text-sm); font-weight: var(--font-medium); color: var(--fg-secondary); margin-bottom: var(--sp-1); }
+.formGrid input, .formGrid select, .formGrid textarea { width: 100%; padding: var(--sp-2) var(--sp-3); font-size: var(--text-base); background: var(--bg-raised); border: 1px solid var(--border-default); border-radius: var(--radius-md); color: var(--fg-primary); transition: border-color var(--duration-normal); }
+.formGrid input:focus, .formGrid select:focus, .formGrid textarea:focus { outline: none; border-color: var(--accent-400); }
+.formGrid textarea { resize: vertical; }
+.fieldFull { grid-column: 1 / -1; }

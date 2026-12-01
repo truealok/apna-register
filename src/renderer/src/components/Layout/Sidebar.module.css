@@ -1,0 +1,239 @@
+/* ──────────────────────────────────────────────────────────────
+   Apna Register — Sidebar
+   A calm, dark navigation rail with generous hit areas.
+   ────────────────────────────────────────────────────────────── */
+
+.sidebar {
+  width: 240px;
+  flex: 0 0 240px;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  background: #0f172a;
+  border-right: 1px solid rgba(255, 255, 255, 0.06);
+  overflow: hidden;
+  transition: width var(--duration-slow) var(--ease-out),
+    flex-basis var(--duration-slow) var(--ease-out);
+  z-index: var(--z-sticky);
+}
+
+.sidebar.collapsed {
+  width: 64px;
+  flex-basis: 64px;
+}
+
+/* ── Brand ─────────────────────────────────────────────────── */
+.brand {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  padding: var(--sp-4);
+  min-height: 60px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+  overflow: hidden;
+}
+
+.brandIcon {
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-md);
+  background: #2563eb;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+  font-weight: 700;
+  font-size: 13px;
+  letter-spacing: 0.02em;
+  flex-shrink: 0;
+}
+
+.brandText {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  white-space: nowrap;
+  transition: opacity var(--duration-fast) var(--ease-out);
+}
+
+.collapsed .brandText {
+  opacity: 0;
+  width: 0;
+}
+
+.brandName {
+  font-size: var(--text-md);
+  font-weight: 600;
+  color: #f8fafc;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+}
+
+.brandTag {
+  font-size: 11px;
+  color: #94a3b8;
+  letter-spacing: 0.02em;
+}
+
+/* ── Navigation ────────────────────────────────────────────── */
+.nav {
+  flex: 1;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: var(--sp-3) var(--sp-2);
+}
+
+.navSection {
+  margin-bottom: 2px;
+}
+
+.navItem {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  padding: 0.5rem 0.6rem;
+  border-radius: var(--radius-md);
+  color: #cbd5e1;
+  font-size: var(--text-base);
+  font-weight: 500;
+  cursor: pointer;
+  transition: background var(--duration-fast) var(--ease-out),
+    color var(--duration-fast) var(--ease-out);
+  position: relative;
+  text-decoration: none;
+  white-space: nowrap;
+  overflow: hidden;
+  border: none;
+  background: none;
+  width: 100%;
+  text-align: left;
+}
+
+.navItem:hover {
+  background: rgba(255, 255, 255, 0.06);
+  color: #f8fafc;
+}
+
+.navItem.active {
+  background: rgba(37, 99, 235, 0.20);
+  color: #bfdbfe;
+}
+
+.navItem.active::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 6px;
+  bottom: 6px;
+  width: 3px;
+  border-radius: 0 var(--radius-full) var(--radius-full) 0;
+  background: #3b82f6;
+}
+
+.navItemIcon {
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.navItemLabel {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: opacity var(--duration-fast) var(--ease-out);
+}
+
+.collapsed .navItemLabel {
+  opacity: 0;
+  width: 0;
+}
+
+.navItemChevron {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  transition: transform var(--duration-normal) var(--ease-out);
+  color: #64748b;
+}
+
+.navItemChevron.open {
+  transform: rotate(90deg);
+}
+
+.collapsed .navItemChevron {
+  opacity: 0;
+  width: 0;
+}
+
+/* ── Sub items ─────────────────────────────────────────────── */
+.subMenu {
+  overflow: hidden;
+  transition: max-height var(--duration-slow) var(--ease-out),
+    opacity var(--duration-slow) var(--ease-out);
+  max-height: 0;
+  opacity: 0;
+}
+
+.subMenu.open {
+  max-height: 320px;
+  opacity: 1;
+}
+
+.collapsed .subMenu {
+  display: none;
+}
+
+.subItem {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  padding: 0.4rem 0.6rem 0.4rem 2.35rem;
+  margin: 1px 0;
+  border-radius: var(--radius-md);
+  color: #94a3b8;
+  font-size: var(--text-sm);
+  font-weight: 400;
+  cursor: pointer;
+  transition: background var(--duration-fast) var(--ease-out),
+    color var(--duration-fast) var(--ease-out);
+  text-decoration: none;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.subItem:hover {
+  color: #f8fafc;
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.subItem.active {
+  color: #bfdbfe;
+  background: rgba(37, 99, 235, 0.16);
+}
+
+/* ── Collapse toggle ───────────────────────────────────────── */
+.collapseBtn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--sp-3);
+  margin: var(--sp-2);
+  border-radius: var(--radius-md);
+  color: #64748b;
+  cursor: pointer;
+  transition: background var(--duration-fast) var(--ease-out),
+    color var(--duration-fast) var(--ease-out);
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+  background: none;
+  border-left: none;
+  border-right: none;
+  border-bottom: none;
+}
+
+.collapseBtn:hover {
+  color: #f8fafc;
+  background: rgba(255, 255, 255, 0.06);
+}
