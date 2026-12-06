@@ -24,6 +24,11 @@ export interface AuthState {
   sessionToken: string | null
 
   login: (username: string, password: string) => Promise<boolean>
+  register: (input: {
+    username: string
+    password: string
+    displayName: string
+  }) => Promise<{ success: boolean; error?: string }>
   logout: () => void
   lock: () => void
   unlockWithPin: (pin: string) => Promise<boolean>
@@ -71,6 +76,40 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     } catch (err) {
       console.error('[authStore] login failed:', err)
       return false
+    }
+  },
+
+  register: async ({ username, password, displayName }) => {
+    try {
+      const result = await api.invoke<{
+        success: boolean
+        data?: { sessionToken: string; user: SessionUser }
+        error?: string
+      }>('auth:register', { username, password, displayName })
+
+      if (result?.success && result.data) {
+        set({
+          user: {
+            id: result.data.user.id,
+            username: result.data.user.username,
+            displayName: result.data.user.displayName,
+            role: result.data.user.role as 'owner' | 'manager',
+            hasPin: !!result.data.user.hasPin,
+            isActive: true,
+            createdAt: '',
+            updatedAt: ''
+          },
+          isAuthenticated: true,
+          isLocked: false,
+          sessionToken: result.data.sessionToken
+        })
+        localStorage.setItem(SESSION_KEY, result.data.sessionToken)
+        return { success: true }
+      }
+      return { success: false, error: result?.error || 'Could not create the account' }
+    } catch (err) {
+      console.error('[authStore] register failed:', err)
+      return { success: false, error: 'Could not create the account' }
     }
   },
 

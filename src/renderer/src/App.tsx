@@ -2,10 +2,13 @@ import { Routes, Route, Navigate } from 'react-router-dom'
 import { useAuthStore } from './stores/authStore'
 import { useUIStore } from './stores/uiStore'
 import { useEffect } from 'react'
+import { Loader2 } from 'lucide-react'
 
 import MainLayout from './components/Layout/MainLayout'
 import Login from './pages/Login/Login'
 import PinLock from './pages/PinLock/PinLock'
+import SubscriptionGate from './pages/Subscription/SubscriptionGate'
+import { useSubscriptionStore } from './stores/subscriptionStore'
 import Dashboard from './pages/Dashboard/Dashboard'
 import NewBill from './pages/Billing/NewBill'
 import BillHistory from './pages/Billing/BillHistory'
@@ -26,8 +29,9 @@ import Reports from './pages/Reports/Reports'
 import Settings from './pages/Settings/Settings'
 
 function App() {
-  const { isAuthenticated, isLocked, checkSession } = useAuthStore()
+  const { isAuthenticated, isLocked, checkSession, user } = useAuthStore()
   const { theme } = useUIStore()
+  const { snapshot, load: loadSubscription, reset: resetSubscription } = useSubscriptionStore()
 
   // Apply theme to document
   useEffect(() => {
@@ -39,6 +43,12 @@ function App() {
     checkSession()
   }, [checkSession])
 
+  // Every sign-in checks that account's subscription before any screen opens.
+  useEffect(() => {
+    if (isAuthenticated) loadSubscription(user?.id)
+    else resetSubscription()
+  }, [isAuthenticated, user?.id, loadSubscription, resetSubscription])
+
   // Not authenticated → Login
   if (!isAuthenticated) {
     return <Login />
@@ -47,6 +57,29 @@ function App() {
   // Authenticated but locked → PIN Lock
   if (isLocked) {
     return <PinLock />
+  }
+
+  // Waiting for the subscription check
+  if (!snapshot) {
+    return (
+      <div
+        style={{
+          height: '100vh',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          gap: 10,
+          color: 'var(--fg-tertiary)'
+        }}
+      >
+        <Loader2 size={20} className="spin" /> Checking subscription…
+      </div>
+    )
+  }
+
+  // No active subscription → paywall
+  if (snapshot.enabled && !snapshot.active) {
+    return <SubscriptionGate />
   }
 
   // Authenticated and unlocked → Main app

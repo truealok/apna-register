@@ -522,10 +522,97 @@ INSERT OR IGNORE INTO settings (key, value, category) VALUES
   ('invoice_terms', '""', 'billing');
 `
 
+/* ── Migration 003: Subscriptions & Activation ───────────────────── */
+const MIGRATION_003 = `
+-- Plans offered to the shop (amount in INR, duration in days)
+CREATE TABLE IF NOT EXISTS subscription_plans (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  code TEXT UNIQUE NOT NULL,
+  name TEXT NOT NULL,
+  amount REAL NOT NULL,
+  duration_days INTEGER NOT NULL,
+  description TEXT,
+  is_active INTEGER DEFAULT 1,
+  sort_order INTEGER DEFAULT 0,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- Payment requests and activated subscription periods
+CREATE TABLE IF NOT EXISTS subscriptions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  plan_id INTEGER REFERENCES subscription_plans(id),
+  plan_name TEXT NOT NULL,
+  amount REAL NOT NULL DEFAULT 0,
+  duration_days INTEGER NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending', 'active', 'expired', 'rejected')),
+  payment_ref TEXT,
+  payment_note TEXT,
+  requested_by INTEGER REFERENCES users(id),
+  approved_by INTEGER REFERENCES users(id),
+  approved_at TEXT,
+  started_at TEXT,
+  expires_at TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_subscriptions_status ON subscriptions(status, expires_at);
+CREATE INDEX IF NOT EXISTS idx_subscriptions_expiry ON subscriptions(expires_at);
+
+INSERT OR IGNORE INTO subscription_plans (code, name, amount, duration_days, description, sort_order) VALUES
+  ('starter_monthly', 'Starter — 1 Month', 299, 30, 'Billing, inventory and customer ledger for one shop.', 1),
+  ('growth_quarterly', 'Growth — 3 Months', 799, 90, 'Adds purchases, suppliers, accounts and reports.', 2),
+  ('pro_yearly', 'Pro — 12 Months', 2499, 365, 'Everything, including returns, audit log and multi-user access.', 3);
+
+-- Subscription / paywall settings
+INSERT OR IGNORE INTO settings (key, value, category) VALUES
+  ('subscription_enabled', '1', 'subscription'),
+  ('subscription_qr_path', '""', 'subscription'),
+  ('subscription_upi_id', '""', 'subscription'),
+  ('subscription_payee_name', '"Apna Register"', 'subscription'),
+  ('subscription_support_contact', '""', 'subscription'),
+  ('subscription_note', '"Scan the QR with any UPI app, pay the plan amount, then submit your transaction reference below."', 'subscription');
+`
+
+/* ── Migration 004: Plan pricing & default payment QR ────────────── */
+const MIGRATION_004 = `
+-- Pricing: 1 month ₹400, 3 months ₹1000, 6 months ₹1800, 12 months ₹2800
+UPDATE subscription_plans
+   SET name = 'Starter — 1 Month', amount = 400, duration_days = 30,
+       description = 'Billing, inventory and customer ledger for one shop.', sort_order = 1
+ WHERE code = 'starter_monthly';
+
+UPDATE subscription_plans
+   SET name = 'Growth — 3 Months', amount = 1000, duration_days = 90,
+       description = 'Adds purchases, suppliers, accounts and reports.', sort_order = 2
+ WHERE code = 'growth_quarterly';
+
+UPDATE subscription_plans
+   SET name = 'Business — 6 Months', amount = 1800, duration_days = 180,
+       description = 'All core features with purchases, reports and multi-user access.', sort_order = 3
+ WHERE code = 'business_half_yearly';
+
+UPDATE subscription_plans
+   SET name = 'Pro — 12 Months', amount = 2800, duration_days = 365,
+       description = 'Everything, including returns, audit log and multi-user access.', sort_order = 4
+ WHERE code = 'pro_yearly';
+
+INSERT OR IGNORE INTO subscription_plans (code, name, amount, duration_days, description, sort_order) VALUES
+  ('business_half_yearly', 'Business — 6 Months', 1800, 180, 'All core features with purchases, reports and multi-user access.', 3);
+
+-- Show a payment QR out of the box, unless the shop already set a UPI ID.
+UPDATE settings
+   SET value = '"9892330117m@pnb"'
+ WHERE key = 'subscription_upi_id'
+   AND (value IS NULL OR TRIM(value) IN ('', '""'));
+`
+
 /** Ordered list of migrations. Add new entries at the bottom. */
 const MIGRATIONS: { name: string; sql: string }[] = [
   { name: '001_initial.sql', sql: MIGRATION_001 },
   { name: '002_bill_print_vehicle_bank.sql', sql: MIGRATION_002 },
+  { name: '003_subscriptions.sql', sql: MIGRATION_003 },
+  { name: '004_subscription_pricing.sql', sql: MIGRATION_004 },
 ]
 
 /**

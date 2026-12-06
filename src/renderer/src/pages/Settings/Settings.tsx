@@ -1,12 +1,13 @@
 import { useState, useEffect } from 'react'
-import { Settings2, Save, Loader2, Plus, Edit2, Trash2, X, Shield, Store, Users, FileText, Upload } from 'lucide-react'
+import { Settings2, Save, Loader2, Plus, Edit2, Trash2, X, Shield, Store, Users, FileText, Upload, CreditCard, CheckCircle2 } from 'lucide-react'
 import { api } from '../../lib/ipc'
 import { useAuthStore } from '../../stores/authStore'
+import { useSubscriptionStore } from '../../stores/subscriptionStore'
 
 export default function SettingsPage() {
   const user = useAuthStore((s) => s.user)
   const setHasPin = useAuthStore((s) => s.setHasPin)
-  const [tab, setTab] = useState<'shop' | 'billing' | 'users' | 'security' | 'audit'>('shop')
+  const [tab, setTab] = useState<'shop' | 'billing' | 'subscription' | 'users' | 'security' | 'audit'>('shop')
   const [pinValue, setPinValue] = useState('')
   const [settings, setSettings] = useState<Record<string, string>>({})
   const [loading, setLoading] = useState(true)
@@ -19,6 +20,9 @@ export default function SettingsPage() {
   const [auditLoading, setAuditLoading] = useState(false)
   const [error, setError] = useState('')
   const [successMsg, setSuccessMsg] = useState('')
+  const subscription = useSubscriptionStore((s) => s.snapshot)
+  const loadSubscription = useSubscriptionStore((s) => s.load)
+  const [manualPlanId, setManualPlanId] = useState('')
 
   const loadSettings = async () => {
     setLoading(true)
@@ -54,6 +58,10 @@ export default function SettingsPage() {
     if (tab === 'audit') loadAudit()
   }, [tab])
 
+  useEffect(() => {
+    if (tab === 'subscription') loadSubscription(user?.id)
+  }, [tab])
+
   const saveSetting = async (key: string, value: string) => {
     setSettings((p) => ({ ...p, [key]: value }))
   }
@@ -84,6 +92,73 @@ export default function SettingsPage() {
 
   const clearQrImage = () => {
     saveSetting('qr_image_path', '""')
+  }
+
+  /* ── Subscription controls ──────────────────────────────── */
+
+  const setGateEnabled = async (enabled: boolean) => {
+    const r = await api.invoke<any>('subscription:set-enabled', { enabled, userId: user?.id })
+    if (r?.success) await loadSubscription(user?.id)
+    else setError(r?.error || 'Failed to update subscription setting')
+  }
+
+  const pickSubscriptionQr = async () => {
+    const res = await api.invoke<any>('app:select-image')
+    if (res?.success && res.data?.filePath) {
+      const value = JSON.stringify(res.data.filePath)
+      await api.invoke('db:update-setting', {
+        key: 'subscription_qr_path',
+        value,
+        category: 'subscription',
+        userId: user?.id
+      })
+      setSettings((prev) => ({ ...prev, subscription_qr_path: value }))
+    }
+  }
+
+  const updatePlan = async (id: number, patch: { amount?: number; durationDays?: number }) => {
+    const r = await api.invoke<any>('subscription:update-plan', { id, ...patch, userId: user?.id })
+    if (r?.success) await loadSubscription(user?.id)
+    else setError(r?.error || 'Failed to update plan')
+  }
+
+  const approveSubscription = async (id: number) => {
+    setSaving(true)
+    const r = await api.invoke<any>('subscription:approve', { id, userId: user?.id })
+    if (r?.success) setSuccessMsg('Subscription activated')
+    else setError(r?.error || 'Failed to approve payment')
+    await loadSubscription(user?.id)
+    setTimeout(() => {
+      setSuccessMsg('')
+      setError('')
+    }, 3000)
+    setSaving(false)
+  }
+
+  const rejectSubscription = async (id: number) => {
+    setSaving(true)
+    const r = await api.invoke<any>('subscription:reject', { id, userId: user?.id })
+    if (!r?.success) setError(r?.error || 'Failed to reject payment')
+    await loadSubscription(user?.id)
+    setSaving(false)
+  }
+
+  const activateSubscription = async () => {
+    if (!manualPlanId) return
+    setSaving(true)
+    const r = await api.invoke<any>('subscription:activate', {
+      planId: Number(manualPlanId),
+      userId: user?.id
+    })
+    if (r?.success) setSuccessMsg('Plan activated')
+    else setError(r?.error || 'Failed to activate plan')
+    setManualPlanId('')
+    await loadSubscription(user?.id)
+    setTimeout(() => {
+      setSuccessMsg('')
+      setError('')
+    }, 3000)
+    setSaving(false)
   }
 
   const saveUser = async () => {
@@ -190,6 +265,7 @@ export default function SettingsPage() {
         {[
           { key: 'shop', label: 'Shop Details', icon: <Store size={16} /> },
           { key: 'billing', label: 'Billing', icon: <FileText size={16} /> },
+          { key: 'subscription', label: 'Subscription', icon: <CreditCard size={16} /> },
           { key: 'users', label: 'User Management', icon: <Users size={16} /> },
           { key: 'security', label: 'Security', icon: <Shield size={16} /> },
           { key: 'audit', label: 'Audit Log', icon: <FileText size={16} /> }
@@ -680,6 +756,262 @@ export default function SettingsPage() {
               <button className="btn btn-primary" style={{ marginTop: 20 }} onClick={saveAll} disabled={saving}>
                 <Save size={16} /> Save
               </button>
+            </div>
+          )}
+
+          {tab === 'subscription' && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 16, maxWidth: 900 }}>
+              <div className="card" style={{ padding: 'var(--sp-5)' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 16, flexWrap: 'wrap' }}>
+                  <div>
+                    <div style={{ fontSize: 'var(--text-base)', fontWeight: 600 }}>Subscription status</div>
+                    <div style={{ fontSize: 'var(--text-sm)', color: 'var(--fg-secondary)', marginTop: 4 }}>
+                      {subscription?.current
+                        ? `Your account is active — ${subscription.current.planName} until ${subscription.current.expiresAt} (${subscription.current.daysLeft} day${subscription.current.daysLeft === 1 ? '' : 's'} left)`
+                        : 'Your account has no active subscription. The app stays locked for this account until a plan is activated.'}
+                    </div>
+                  </div>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 'var(--text-sm)' }}>
+                    <input
+                      type="checkbox"
+                      checked={!!subscription?.enabled}
+                      onChange={(e) => setGateEnabled(e.target.checked)}
+                    />
+                    Require an active subscription
+                  </label>
+                </div>
+              </div>
+
+              <div className="card" style={{ padding: 'var(--sp-5)' }}>
+                <div style={{ ...sectionHeaderStyle, marginTop: 0 }}>Payment details shown on the paywall</div>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
+                  <div>
+                    <label style={labelStyle}>UPI ID</label>
+                    <input
+                      style={inp}
+                      placeholder="yourname@okhdfcbank"
+                      value={getCleanValue('subscription_upi_id')}
+                      onChange={(e) => saveSetting('subscription_upi_id', `"${e.target.value}"`)}
+                    />
+                  </div>
+                  <div>
+                    <label style={labelStyle}>Payee name</label>
+                    <input
+                      style={inp}
+                      value={getCleanValue('subscription_payee_name')}
+                      onChange={(e) => saveSetting('subscription_payee_name', `"${e.target.value}"`)}
+                    />
+                  </div>
+                  <div>
+                    <label style={labelStyle}>Support contact</label>
+                    <input
+                      style={inp}
+                      placeholder="Phone number or email"
+                      value={getCleanValue('subscription_support_contact')}
+                      onChange={(e) => saveSetting('subscription_support_contact', `"${e.target.value}"`)}
+                    />
+                  </div>
+                  <div>
+                    <label style={labelStyle}>QR code image</label>
+                    <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
+                      {getCleanValue('subscription_qr_path') ? (
+                        <img
+                          src={getPreviewUrl(getCleanValue('subscription_qr_path'))}
+                          alt="Subscription QR"
+                          style={{
+                            width: 48,
+                            height: 48,
+                            objectFit: 'contain',
+                            background: '#fff',
+                            padding: 3,
+                            border: '1px solid var(--border-default)',
+                            borderRadius: 'var(--radius-md)'
+                          }}
+                        />
+                      ) : (
+                        <span style={{ fontSize: 'var(--text-xs)', color: 'var(--fg-muted)' }}>
+                          {getCleanValue('qr_image_path') ? 'Using the billing QR image' : 'No QR image'}
+                        </span>
+                      )}
+                      <button className="btn btn-ghost btn-sm" onClick={pickSubscriptionQr}>
+                        <Upload size={14} /> Choose
+                      </button>
+                    </div>
+                  </div>
+                  <div style={{ gridColumn: '1/-1' }}>
+                    <label style={labelStyle}>Instruction text</label>
+                    <textarea
+                      style={textarea}
+                      value={getCleanValue('subscription_note')}
+                      onChange={(e) => saveSetting('subscription_note', `"${e.target.value}"`)}
+                    />
+                  </div>
+                </div>
+                <button className="btn btn-primary" style={{ marginTop: 16 }} onClick={saveAll} disabled={saving}>
+                  {saving ? <Loader2 size={16} className="spin" /> : <Save size={16} />} Save payment details
+                </button>
+              </div>
+
+              <div className="card" style={{ padding: 'var(--sp-5)' }}>
+                <div style={{ ...sectionHeaderStyle, marginTop: 0 }}>Plans</div>
+                {(subscription?.plans ?? []).map((p) => (
+                  <div
+                    key={p.id}
+                    style={{
+                      display: 'grid',
+                      gridTemplateColumns: '1.6fr 1fr 1fr',
+                      gap: 12,
+                      alignItems: 'end',
+                      padding: '10px 0',
+                      borderBottom: '1px solid var(--border-subtle)'
+                    }}
+                  >
+                    <div>
+                      <div style={{ fontWeight: 600 }}>{p.name}</div>
+                      <div style={{ fontSize: 'var(--text-xs)', color: 'var(--fg-tertiary)' }}>{p.description}</div>
+                    </div>
+                    <div>
+                      <label style={labelStyle}>Amount (₹)</label>
+                      <input
+                        type="number"
+                        style={inp}
+                        defaultValue={String(p.amount)}
+                        onBlur={(e) => updatePlan(p.id, { amount: Number(e.target.value) })}
+                      />
+                    </div>
+                    <div>
+                      <label style={labelStyle}>Days</label>
+                      <input
+                        type="number"
+                        style={inp}
+                        defaultValue={String(p.durationDays)}
+                        onBlur={(e) => updatePlan(p.id, { durationDays: Number(e.target.value) })}
+                      />
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <div className="card" style={{ padding: 'var(--sp-5)' }}>
+                <div style={{ ...sectionHeaderStyle, marginTop: 0 }}>Payments waiting for approval</div>
+                {subscription?.pending ? (
+                  <div style={{ display: 'flex', justifyContent: 'space-between', gap: 16, flexWrap: 'wrap', alignItems: 'center' }}>
+                    <div style={{ fontSize: 'var(--text-sm)' }}>
+                      <div style={{ fontWeight: 600 }}>
+                        {subscription.pending.planName} · ₹{Number(subscription.pending.amount).toLocaleString('en-IN')}
+                      </div>
+                      <div style={{ color: 'var(--fg-tertiary)' }}>
+                        Ref {subscription.pending.paymentRef || '—'}
+                        {subscription.pending.requestedBy ? ` · ${subscription.pending.requestedBy}` : ''} ·{' '}
+                        {subscription.pending.createdAt}
+                      </div>
+                    </div>
+                    <div style={{ display: 'flex', gap: 8 }}>
+                      <button
+                        className="btn btn-primary btn-sm"
+                        onClick={() => approveSubscription(subscription.pending!.id)}
+                        disabled={saving}
+                      >
+                        <CheckCircle2 size={14} /> Approve
+                      </button>
+                      <button
+                        className="btn btn-danger btn-sm"
+                        onClick={() => rejectSubscription(subscription.pending!.id)}
+                        disabled={saving}
+                      >
+                        Reject
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <p style={{ fontSize: 'var(--text-sm)', color: 'var(--fg-muted)' }}>No pending payments.</p>
+                )}
+                <div
+                  style={{
+                    display: 'flex',
+                    gap: 8,
+                    alignItems: 'center',
+                    marginTop: 16,
+                    paddingTop: 16,
+                    borderTop: '1px solid var(--border-subtle)',
+                    flexWrap: 'wrap'
+                  }}
+                >
+                  <select
+                    style={{ ...inp, maxWidth: 240 }}
+                    value={manualPlanId}
+                    onChange={(e) => setManualPlanId(e.target.value)}
+                  >
+                    <option value="">Activate a plan manually…</option>
+                    {(subscription?.plans ?? []).map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    className="btn btn-secondary btn-sm"
+                    onClick={activateSubscription}
+                    disabled={!manualPlanId || saving}
+                  >
+                    Activate
+                  </button>
+                </div>
+              </div>
+
+              <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
+                <div style={{ padding: '16px 20px 0', fontSize: 'var(--text-base)', fontWeight: 600 }}>History</div>
+                <div className="table-container">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Date</th>
+                        <th>Account</th>
+                        <th>Plan</th>
+                        <th>Amount</th>
+                        <th>Reference</th>
+                        <th>Status</th>
+                        <th>Valid till</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {(subscription?.history ?? []).length === 0 ? (
+                        <tr>
+                          <td colSpan={7} style={{ textAlign: 'center', padding: 'var(--sp-6)', color: 'var(--fg-muted)' }}>
+                            No subscription records
+                          </td>
+                        </tr>
+                      ) : (
+                        (subscription?.history ?? []).map((h: any) => (
+                          <tr key={h.id}>
+                            <td style={{ fontSize: 'var(--text-sm)', color: 'var(--fg-tertiary)' }}>{h.created_at}</td>
+                            <td style={{ fontSize: 'var(--text-sm)' }}>{h.requested_by_name || '—'}</td>
+                            <td>{h.plan_name}</td>
+                            <td>₹{Number(h.amount).toLocaleString('en-IN')}</td>
+                            <td style={{ fontSize: 'var(--text-sm)' }}>{h.payment_ref || '—'}</td>
+                            <td>
+                              <span
+                                className={`badge ${
+                                  h.status === 'active'
+                                    ? 'badge-success'
+                                    : h.status === 'pending'
+                                      ? 'badge-warning'
+                                      : h.status === 'rejected'
+                                        ? 'badge-danger'
+                                        : 'badge-info'
+                                }`}
+                              >
+                                {h.status}
+                              </span>
+                            </td>
+                            <td style={{ fontSize: 'var(--text-sm)' }}>{h.expires_at || '—'}</td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
             </div>
           )}
 

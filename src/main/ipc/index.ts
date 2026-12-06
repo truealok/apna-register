@@ -7,6 +7,7 @@ import { ipcMain, dialog, BrowserWindow } from 'electron'
 import Database from 'better-sqlite3'
 import bcrypt from 'bcryptjs'
 import crypto from 'crypto'
+import fs from 'fs'
 import path from 'path'
 
 /**
@@ -23,6 +24,84 @@ function applyBankDelta(
   db.prepare(
     "UPDATE bank_accounts SET current_balance = current_balance + ?, updated_at = datetime('now') WHERE id = ?"
   ).run(delta, bankAccountId)
+}
+
+/* ── Subscription helpers ──────────────────────────────────────────
+   A shop keeps one rolling subscription. Only rows whose status is
+   'active' and whose expiry date has not passed grant access.
+   ───────────────────────────────────────────────────────────────── */
+
+/** Reads a setting value, unwrapping the JSON quoting used in the settings table. */
+function readSettingValue(db: Database.Database, key: string, fallback = ''): string {
+  const row = db.prepare('SELECT value FROM settings WHERE key = ?').get(key) as { value: string } | undefined
+  if (!row || row.value === null || row.value === undefined) return fallback
+  const raw = String(row.value)
+  try {
+    const parsed = JSON.parse(raw)
+    if (parsed === null || parsed === '') return fallback
+    return String(parsed)
+  } catch {
+    return raw === '' ? fallback : raw
+  }
+}
+
+/**
+ * The subscription row currently granting access to one account, if any.
+ * Access is per account: a user only gets in while their own plan is
+ * inside its validity window.
+ */
+function currentSubscription(db: Database.Database, userId?: number): any | null {
+  if (!userId) return null
+  return (
+    (db
+      .prepare(
+        `SELECT * FROM subscriptions
+          WHERE requested_by = ?
+            AND status = 'active'
+            AND expires_at IS NOT NULL
+            AND date(expires_at) >= date('now')
+          ORDER BY date(expires_at) DESC LIMIT 1`
+      )
+      .get(userId) as any) ?? null
+  )
+}
+
+/** Whole days remaining until the subscription expires. */
+function subscriptionDaysLeft(expiresAt: string | null): number {
+  if (!expiresAt) return 0
+  const end = Date.parse(`${expiresAt}T23:59:59Z`)
+  if (Number.isNaN(end)) return 0
+  return Math.max(0, Math.ceil((end - Date.now()) / 86400000))
+}
+
+/** True when the given user may manage subscriptions. */
+function isOwner(db: Database.Database, userId?: number): boolean {
+  if (!userId) return false
+  const user = db.prepare('SELECT role FROM users WHERE id = ?').get(userId) as { role: string } | undefined
+  return !!user && user.role === 'owner'
+}
+
+/**
+ * Activates a subscription row, stacking the new period on top of any
+ * period that is still running. Returns the new expiry date.
+ */
+function activateSubscription(db: Database.Database, row: any, userId?: number): string {
+  const running = currentSubscription(db, row.requested_by)
+  const base = running?.expires_at ?? null
+  const expiry = db
+    .prepare("SELECT date(COALESCE(?, date('now')), '+' || ? || ' days') AS d")
+    .get(base, row.duration_days) as { d: string }
+  db.prepare(
+    `UPDATE subscriptions
+        SET status = 'active',
+            started_at = COALESCE(?, date('now')),
+            expires_at = ?,
+            approved_by = ?,
+            approved_at = datetime('now'),
+            updated_at = datetime('now')
+      WHERE id = ?`
+  ).run(base, expiry.d, userId ?? null, row.id)
+  return expiry.d
 }
 
 export function registerIpcHandlers(db: Database.Database): void {
@@ -65,6 +144,71 @@ export function registerIpcHandlers(db: Database.Database): void {
       return { success: true, data: { sessionToken, user: { id: user.id, username: user.username, displayName: user.display_name, role: user.role, hasPin: !!user.pin_hash } } }
     } catch (err) { console.error('[IPC] auth:login error:', err); return { success: false, error: 'An unexpected error occurred' } }
   })
+
+  ipcMain.handle(
+    'auth:register',
+    async (
+      _event,
+      data: { username?: string; password?: string; displayName?: string; pin?: string }
+    ) => {
+      try {
+        const username = (data?.username ?? '').trim()
+        const password = data?.password ?? ''
+        const displayName = (data?.displayName ?? '').trim() || username
+
+        if (!/^[A-Za-z0-9._-]{3,32}$/.test(username)) {
+          return {
+            success: false,
+            error: 'Username must be 3–32 characters: letters, numbers, dot, dash or underscore'
+          }
+        }
+        if (password.length < 6) {
+          return { success: false, error: 'Password must be at least 6 characters' }
+        }
+
+        const taken = db
+          .prepare('SELECT id FROM users WHERE lower(username) = lower(?)')
+          .get(username) as { id: number } | undefined
+        if (taken) return { success: false, error: 'That username is already taken' }
+
+        const hash = bcrypt.hashSync(password, 10)
+        const pinHash = data?.pin ? bcrypt.hashSync(String(data.pin), 10) : null
+
+        // Self-registered accounts join the shop as managers; the owner keeps admin rights.
+        const result = db
+          .prepare(
+            "INSERT INTO users (username, password_hash, display_name, role, pin_hash) VALUES (?, ?, ?, 'manager', ?)"
+          )
+          .run(username, hash, displayName, pinHash)
+        const userId = Number(result.lastInsertRowid)
+
+        db.prepare(
+          "INSERT INTO audit_log (user_id, action, entity_type, entity_id, metadata, timestamp) VALUES (?, 'register', 'user', ?, ?, datetime('now'))"
+        ).run(userId, userId, JSON.stringify({ username }))
+
+        // Sign the new account in straight away, like a normal login.
+        const sessionToken = crypto.randomBytes(32).toString('hex')
+        const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString()
+        db.prepare('INSERT INTO sessions (user_id, session_token, expires_at) VALUES (?, ?, ?)').run(
+          userId,
+          sessionToken,
+          expiresAt
+        )
+
+        return {
+          success: true,
+          data: {
+            sessionToken,
+            user: { id: userId, username, displayName, role: 'manager', hasPin: !!pinHash }
+          }
+        }
+      } catch (err: any) {
+        if (err?.message?.includes('UNIQUE')) return { success: false, error: 'That username is already taken' }
+        console.error('[IPC] auth:register error:', err)
+        return { success: false, error: 'Could not create the account' }
+      }
+    }
+  )
 
   ipcMain.handle('auth:verify-session', async (_event, sessionToken: string) => {
     try {
@@ -868,6 +1012,283 @@ export function registerIpcHandlers(db: Database.Database): void {
       return { success: true, data: { filePath: result.filePaths[0] } }
     } catch (err) { return { success: false, error: 'Failed to open file dialog' } }
   })
+
+  /**
+   * Reads a local image as a data URL.
+   * In development the renderer is served over http://localhost, where the
+   * browser blocks file:// images, so picked images are passed as data URLs.
+   */
+  ipcMain.handle('app:read-image', async (_e, filePath: string) => {
+    try {
+      if (!filePath || typeof filePath !== 'string') return { success: false, error: 'No image path' }
+      const mimeByExt: Record<string, string> = {
+        '.png': 'image/png',
+        '.jpg': 'image/jpeg',
+        '.jpeg': 'image/jpeg',
+        '.webp': 'image/webp',
+        '.gif': 'image/gif',
+        '.bmp': 'image/bmp'
+      }
+      const mime = mimeByExt[path.extname(filePath).toLowerCase()]
+      if (!mime) return { success: false, error: 'Unsupported image format' }
+      const stat = await fs.promises.stat(filePath)
+      if (stat.size > 4 * 1024 * 1024) return { success: false, error: 'Image is larger than 4 MB' }
+      const file = await fs.promises.readFile(filePath)
+      return { success: true, data: { dataUrl: `data:${mime};base64,${file.toString('base64')}` } }
+    } catch (err) {
+      return { success: false, error: 'Could not read the image file' }
+    }
+  })
+
+  // ═══════════════════════════════════════════════════════════════
+  // SUBSCRIPTION
+  // ═══════════════════════════════════════════════════════════════
+
+  ipcMain.handle('subscription:status', async (_e, payload?: { userId?: number }) => {
+    try {
+      const userId = payload?.userId
+      const canManage = isOwner(db, userId)
+      const current = currentSubscription(db, userId)
+      // The owner sees every request; a user only sees their own.
+      const pending = (
+        canManage
+          ? db
+              .prepare(
+                `SELECT s.*, u.display_name AS requested_by_name
+                   FROM subscriptions s
+                   LEFT JOIN users u ON u.id = s.requested_by
+                  WHERE s.status = 'pending'
+                  ORDER BY s.id DESC LIMIT 1`
+              )
+              .get()
+          : db
+              .prepare(
+                `SELECT s.*, u.display_name AS requested_by_name
+                   FROM subscriptions s
+                   LEFT JOIN users u ON u.id = s.requested_by
+                  WHERE s.status = 'pending' AND s.requested_by = ?
+                  ORDER BY s.id DESC LIMIT 1`
+              )
+              .get(userId ?? -1)
+      ) as any
+      const plans = db
+        .prepare(
+          'SELECT id, code, name, amount, duration_days, description FROM subscription_plans WHERE is_active = 1 ORDER BY sort_order, id'
+        )
+        .all() as any[]
+      const history = canManage
+        ? (db
+            .prepare(
+              `SELECT s.id, s.plan_name, s.amount, s.duration_days, s.status, s.payment_ref,
+                      s.payment_note, s.started_at, s.expires_at, s.created_at, u.display_name AS requested_by_name
+                 FROM subscriptions s
+                 LEFT JOIN users u ON u.id = s.requested_by
+                ORDER BY s.id DESC LIMIT 20`
+            )
+            .all() as any[])
+        : []
+
+      return {
+        success: true,
+        data: {
+          enabled: readSettingValue(db, 'subscription_enabled', '1') === '1',
+          active: !!current,
+          current: current
+            ? {
+                id: current.id,
+                planName: current.plan_name,
+                amount: current.amount,
+                startedAt: current.started_at,
+                expiresAt: current.expires_at,
+                daysLeft: subscriptionDaysLeft(current.expires_at)
+              }
+            : null,
+          pending: pending
+            ? {
+                id: pending.id,
+                planName: pending.plan_name,
+                amount: pending.amount,
+                durationDays: pending.duration_days,
+                paymentRef: pending.payment_ref,
+                note: pending.payment_note,
+                requestedBy: pending.requested_by_name,
+                createdAt: pending.created_at
+              }
+            : null,
+          plans: plans.map((p) => ({
+            id: p.id,
+            code: p.code,
+            name: p.name,
+            amount: p.amount,
+            durationDays: p.duration_days,
+            description: p.description
+          })),
+          payment: {
+            // Fall back to the billing UPI ID so a single setup serves both.
+            upiId: readSettingValue(db, 'subscription_upi_id') || readSettingValue(db, 'bank_upi_id'),
+            payeeName: readSettingValue(db, 'subscription_payee_name', 'Apna Register'),
+            contact: readSettingValue(db, 'subscription_support_contact'),
+            note: readSettingValue(db, 'subscription_note'),
+            // Fall back to the invoice QR image so a single upload serves both.
+            qrPath: readSettingValue(db, 'subscription_qr_path') || readSettingValue(db, 'qr_image_path'),
+            shopName: readSettingValue(db, 'shop_name')
+          },
+          canManage,
+          history
+        }
+      }
+    } catch (err) {
+      console.error('[IPC] subscription:status error:', err)
+      return { success: false, error: 'Failed to load subscription' }
+    }
+  })
+
+  ipcMain.handle(
+    'subscription:request',
+    async (_e, data: { planId: number; paymentRef: string; note?: string; userId?: number }) => {
+      try {
+        const reference = String(data?.paymentRef ?? '').trim()
+        if (reference.length < 4) return { success: false, error: 'Enter a valid UPI transaction reference' }
+        const userId = data?.userId
+        if (!userId) return { success: false, error: 'Sign in again to submit a payment' }
+        const plan = db.prepare('SELECT * FROM subscription_plans WHERE id = ? AND is_active = 1').get(data.planId) as any
+        if (!plan) return { success: false, error: 'Choose a valid plan' }
+        const existing = db
+          .prepare("SELECT id FROM subscriptions WHERE status = 'pending' AND requested_by = ?")
+          .get(userId) as any
+        if (existing) return { success: false, error: 'Your payment is already awaiting approval' }
+        const result = db
+          .prepare(
+            `INSERT INTO subscriptions (plan_id, plan_name, amount, duration_days, status, payment_ref, payment_note, requested_by)
+             VALUES (?, ?, ?, ?, 'pending', ?, ?, ?)`
+          )
+          .run(plan.id, plan.name, plan.amount, plan.duration_days, reference, data.note || null, userId)
+        db.prepare(
+          "INSERT INTO audit_log (user_id, action, entity_type, entity_id, metadata, timestamp) VALUES (?, 'subscription_request', 'subscription', ?, ?, datetime('now'))"
+        ).run(userId, result.lastInsertRowid, JSON.stringify({ plan: plan.code, amount: plan.amount, paymentRef: reference }))
+        return { success: true, data: { id: result.lastInsertRowid } }
+      } catch (err) {
+        console.error('[IPC] subscription:request error:', err)
+        return { success: false, error: 'Failed to submit payment' }
+      }
+    }
+  )
+
+  ipcMain.handle('subscription:approve', async (_e, data: { id: number; userId?: number }) => {
+    try {
+      if (!isOwner(db, data?.userId)) return { success: false, error: 'Only the owner can approve payments' }
+      const row = db.prepare('SELECT * FROM subscriptions WHERE id = ?').get(data.id) as any
+      if (!row) return { success: false, error: 'Payment request not found' }
+      if (row.status === 'active') return { success: false, error: 'This subscription is already active' }
+      const expiresAt = activateSubscription(db, row, data.userId)
+      db.prepare(
+        "INSERT INTO audit_log (user_id, action, entity_type, entity_id, metadata, timestamp) VALUES (?, 'subscription_approve', 'subscription', ?, ?, datetime('now'))"
+      ).run(data.userId ?? null, row.id, JSON.stringify({ plan: row.plan_name, expiresAt }))
+      return { success: true, data: { expiresAt } }
+    } catch (err) {
+      console.error('[IPC] subscription:approve error:', err)
+      return { success: false, error: 'Failed to approve payment' }
+    }
+  })
+
+  ipcMain.handle('subscription:reject', async (_e, data: { id: number; reason?: string; userId?: number }) => {
+    try {
+      if (!isOwner(db, data?.userId)) return { success: false, error: 'Only the owner can reject payments' }
+      const row = db.prepare('SELECT * FROM subscriptions WHERE id = ?').get(data.id) as any
+      if (!row) return { success: false, error: 'Payment request not found' }
+      db.prepare(
+        "UPDATE subscriptions SET status = 'rejected', payment_note = ?, approved_by = ?, approved_at = datetime('now'), updated_at = datetime('now') WHERE id = ?"
+      ).run(data.reason || row.payment_note || null, data.userId ?? null, row.id)
+      db.prepare(
+        "INSERT INTO audit_log (user_id, action, entity_type, entity_id, metadata, timestamp) VALUES (?, 'subscription_reject', 'subscription', ?, ?, datetime('now'))"
+      ).run(data.userId ?? null, row.id, JSON.stringify({ plan: row.plan_name, reason: data.reason || null }))
+      return { success: true }
+    } catch (err) {
+      console.error('[IPC] subscription:reject error:', err)
+      return { success: false, error: 'Failed to reject payment' }
+    }
+  })
+
+  ipcMain.handle('subscription:activate', async (_e, data: { planId: number; userId?: number }) => {
+    try {
+      if (!isOwner(db, data?.userId)) return { success: false, error: 'Only the owner can activate a plan' }
+      const plan = db.prepare('SELECT * FROM subscription_plans WHERE id = ?').get(data.planId) as any
+      if (!plan) return { success: false, error: 'Plan not found' }
+      const inserted = db
+        .prepare(
+          `INSERT INTO subscriptions (plan_id, plan_name, amount, duration_days, status, payment_note, requested_by)
+           VALUES (?, ?, ?, ?, 'pending', 'Activated manually by the owner', ?)`
+        )
+        .run(plan.id, plan.name, plan.amount, plan.duration_days, data.userId ?? null)
+      const row = db.prepare('SELECT * FROM subscriptions WHERE id = ?').get(inserted.lastInsertRowid) as any
+      const expiresAt = activateSubscription(db, row, data.userId)
+      db.prepare(
+        "INSERT INTO audit_log (user_id, action, entity_type, entity_id, metadata, timestamp) VALUES (?, 'subscription_activate', 'subscription', ?, ?, datetime('now'))"
+      ).run(data.userId ?? null, row.id, JSON.stringify({ plan: plan.name, expiresAt }))
+      return { success: true, data: { expiresAt } }
+    } catch (err) {
+      console.error('[IPC] subscription:activate error:', err)
+      return { success: false, error: 'Failed to activate plan' }
+    }
+  })
+
+  ipcMain.handle(
+    'subscription:set-payment',
+    async (_e, data: { upiId?: string; qrPath?: string; userId?: number }) => {
+      try {
+        if (!isOwner(db, data?.userId)) return { success: false, error: 'Only the owner can change payment details' }
+        const upsert = db.prepare(
+          "INSERT INTO settings (key, value, category, updated_by, updated_at) VALUES (?, ?, 'subscription', ?, datetime('now')) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_by = excluded.updated_by, updated_at = excluded.updated_at"
+        )
+        if (typeof data.upiId === 'string') {
+          upsert.run('subscription_upi_id', JSON.stringify(data.upiId.trim()), data.userId ?? null)
+        }
+        if (typeof data.qrPath === 'string') {
+          upsert.run('subscription_qr_path', JSON.stringify(data.qrPath), data.userId ?? null)
+        }
+        return { success: true }
+      } catch (err) {
+        console.error('[IPC] subscription:set-payment error:', err)
+        return { success: false, error: 'Failed to save payment details' }
+      }
+    }
+  )
+
+  ipcMain.handle('subscription:set-enabled', async (_e, data: { enabled: boolean; userId?: number }) => {
+    try {
+      if (!isOwner(db, data?.userId)) return { success: false, error: 'Only the owner can change this setting' }
+      const value = data.enabled ? '1' : '0'
+      db.prepare(
+        "INSERT INTO settings (key, value, category, updated_by) VALUES ('subscription_enabled', ?, 'subscription', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_by = excluded.updated_by, updated_at = datetime('now')"
+      ).run(value, data.userId ?? null)
+      return { success: true }
+    } catch (err) {
+      console.error('[IPC] subscription:set-enabled error:', err)
+      return { success: false, error: 'Failed to update setting' }
+    }
+  })
+
+  ipcMain.handle(
+    'subscription:update-plan',
+    async (_e, data: { id: number; name?: string; amount?: number; durationDays?: number; isActive?: number; userId?: number }) => {
+      try {
+        if (!isOwner(db, data?.userId)) return { success: false, error: 'Only the owner can edit plans' }
+        const updates: string[] = []
+        const values: any[] = []
+        if (data.name) { updates.push('name = ?'); values.push(data.name) }
+        if (Number.isFinite(data.amount) && Number(data.amount) >= 0) { updates.push('amount = ?'); values.push(Number(data.amount)) }
+        if (Number.isFinite(data.durationDays) && Number(data.durationDays) > 0) { updates.push('duration_days = ?'); values.push(Math.round(Number(data.durationDays))) }
+        if (typeof data.isActive === 'number') { updates.push('is_active = ?'); values.push(data.isActive) }
+        if (updates.length === 0) return { success: true }
+        values.push(data.id)
+        db.prepare(`UPDATE subscription_plans SET ${updates.join(', ')} WHERE id = ?`).run(...values)
+        return { success: true }
+      } catch (err) {
+        console.error('[IPC] subscription:update-plan error:', err)
+        return { success: false, error: 'Failed to update plan' }
+      }
+    }
+  )
 
   console.log('[IPC] ✓ All handlers registered')
 }

@@ -38,6 +38,7 @@ const ALLOWED_CHANNEL_PREFIXES = [
   'users:',
   'backup:',
   'settings:',
+  'subscription:',
   'app:'
 ]
 

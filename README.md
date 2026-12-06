@@ -29,6 +29,7 @@
 | **🔐 Security** | Role-based access (Owner/Manager), bcrypt password hashing, session tokens, PIN lock, login attempt throttling, SHA-256 bill hash chain |
 | **📋 Audit** | Full audit trail of every action — bill creation, cancellation, login, user management |
 | **⚙️ Settings** | Shop details, billing config (prefix, tax rate), user management (add managers), security (auto-lock, password policy) |
+| **💳 Subscription** | UPI QR paywall for new shops, plan management, payment reference submission and owner approval before the app unlocks |
 
 ---
 
@@ -461,6 +462,42 @@ These are tracked separately from formal expenses and appear in the Day Book and
 
 ---
 
+## 💳 Subscription & Activation
+
+Apna Register is sold as a subscription, so an account whose plan is missing or
+expired is **locked at the paywall** instead of opening the business modules.
+Access is checked per account on every sign-in: the app opens only while that
+account's own subscription is inside its validity window.
+
+**How the flow works**
+
+1. A new user opens the app and sees **View plans & pay** on the login screen
+   (plans, UPI ID and payment QR — no login needed).
+2. After signing in, the app checks that account's subscription. Without a plan
+   inside its validity window, the **subscription screen** replaces the app:
+   choose a plan, scan the QR with any UPI app, then submit the UPI /
+   transaction reference.
+3. The reference is stored as a **pending request**. The owner approves it in
+   *Settings → Subscription* (or from the paywall's *Provider console*), which
+   activates the plan and unlocks the app.
+4. Users whose own plan is still running go straight to the dashboard.
+
+**What the owner configures** — *Settings → Subscription*
+
+| Setting | Purpose |
+|---|---|
+| UPI ID, payee name, support contact | Shown on the paywall next to the QR |
+| QR code image | Pick any PNG/JPG; falls back to the billing QR image |
+| Plan amount and duration | Editable per plan (Starter / Growth / Pro by default) |
+| Require an active subscription | Turn the paywall off entirely if needed |
+| Pending payments, Activate manually, History | Approve, reject or grant access after verifying a payment |
+
+Subscription durations **stack**: approving a new plan extends the current expiry
+ date instead of replacing it. Every request, approval, rejection and manual
+activation is written to `audit_log`.
+
+---
+
 ## 🛠️ Tech Stack
 
 | Layer | Technology | Purpose |
@@ -543,6 +580,7 @@ ompare -->|"New found"| Apply["Apply in transaction"]
 |---|---|
 | `001_initial.sql` | Full schema — users, items, bills, payments, stock, settings, audit |
 | `002_bill_print_vehicle_bank.sql` | Vehicle number on bills, print audit log, bank/QR settings |
+| `003_subscriptions.sql` | Subscription plans, payment requests/activation records and paywall settings |
 
 ---
 

@@ -176,6 +176,87 @@
   animation: spin 1s linear infinite;
 }
 
+/* Register */
+.registerBtn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-2);
+  width: 100%;
+  margin-top: var(--sp-1);
+  padding: 0.55rem var(--sp-4);
+  font-size: var(--text-md);
+  font-weight: var(--font-semibold);
+  color: var(--fg-primary);
+  background: var(--bg-base);
+  border: 1px solid var(--border-strong, var(--border-default));
+  border-radius: var(--radius-md);
+  cursor: pointer;
+  transition: background var(--duration-fast) var(--ease-out),
+    border-color var(--duration-fast) var(--ease-out);
+}
+
+.registerBtn:hover {
+  background: var(--bg-raised);
+  border-color: var(--accent-500);
+}
+
+.registerCard {
+  max-width: 420px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  padding: var(--sp-6);
+}
+
+.registerIntro {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--fg-secondary);
+  line-height: 1.5;
+}
+
+.registerCancel {
+  width: 100%;
+  padding: 0.5rem var(--sp-3);
+  font-size: var(--text-sm);
+  color: var(--fg-tertiary);
+  background: transparent;
+  border: none;
+  border-radius: var(--radius-md);
+  cursor: pointer;
+}
+
+.registerCancel:hover {
+  color: var(--fg-primary);
+  background: var(--bg-raised);
+}
+
+/* Subscription entry point */
+.subscribeBtn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-2);
+  width: 100%;
+  margin-top: var(--sp-1);
+  padding: 0.5rem var(--sp-3);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--accent-600);
+  background: transparent;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+  transition: background var(--duration-fast) var(--ease-out),
+    border-color var(--duration-fast) var(--ease-out);
+}
+
+.subscribeBtn:hover {
+  background: var(--bg-raised);
+  border-color: var(--accent-400);
+}
+
 /* Footer */
 .footer {
   text-align: center;
