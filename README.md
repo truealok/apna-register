@@ -539,6 +539,53 @@ flowchart LR
 
 ---
 
+## 🌐 Run as a Website (VPS / CloudPanel)
+
+The desktop app needs Electron, which a server cannot run. The same database and
+handlers instead run behind a small Node server (`server/index.ts`). The browser
+build talks to it on `POST /api/rpc`.
+
+### One-time server setup (Ubuntu, as root)
+
+```bash
+apt-get update && apt-get install -y build-essential python3 git
+```
+
+`build-essential` and `python3` compile `better-sqlite3`.
+
+### Deploy (as the CloudPanel site user)
+
+```bash
+su - SITE_USER           # or: ssh SITE_USER@SERVER_IP
+node -v                  # needs 20 or 22; if not found: source ~/.nvm/nvm.sh
+cd ~/htdocs/YOUR_DOMAIN
+git clone https://github.com/truealok/apna-register.git .
+npm install --ignore-scripts     # skips the Electron download
+npm rebuild better-sqlite3       # builds SQLite for server Node
+npm run build:web                 # writes out/renderer and dist-server/index.js
+```
+
+### Keep it running (PM2)
+
+```bash
+npm install -g pm2
+cd ~/htdocs/YOUR_DOMAIN
+PORT=3000 APNA_DATA_DIR=$PWD/data pm2 start dist-server/index.js --name apna-register --update-env
+pm2 save && pm2 startup
+```
+
+The CloudPanel site must be a **Node.js site** with the same **App Port** (3000
+by default). CloudPanel does not start the app; PM2 does.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `PORT` | `3000` | Must match the CloudPanel App Port |
+| `HOST` | `127.0.0.1` | Keep loopback; nginx is the public door |
+| `APNA_DATA_DIR` | `./data` | Holds `khata.db` and `uploads/` |
+
+If QR uploads fail, add `client_max_body_size 8m;` to the site's nginx vhost.
+Sign in as `owner` / `khata@123` and change the password at once.
+
 ## 📜 Data Storage
 
 | What | Where |

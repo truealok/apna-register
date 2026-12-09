@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import { Settings2, Save, Loader2, Plus, Edit2, Trash2, X, Shield, Store, Users, FileText, Upload, CreditCard, CheckCircle2 } from 'lucide-react'
-import { api } from '../../lib/ipc'
+import { api, isDesktop } from '../../lib/ipc'
 import { useAuthStore } from '../../stores/authStore'
 import { useSubscriptionStore } from '../../stores/subscriptionStore'
 
@@ -251,6 +251,8 @@ export default function SettingsPage() {
   const getPreviewUrl = (pathString: string) => {
     if (!pathString) return ''
     const cleanPath = pathString.replace(/"/g, '').replace(/\\/g, '/')
+    // Electron reads local files directly; the web build streams them from the server.
+    if (!isDesktop()) return `/api/image?path=${encodeURIComponent(cleanPath)}`
     return `file:///${cleanPath}`
   }
 

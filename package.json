@@ -9,6 +9,8 @@
     "dev": "electron-vite dev",
     "build": "electron-vite build",
     "preview": "electron-vite preview",
+    "build:web": "vite build --config vite.web.config.ts && esbuild server/index.ts --bundle --platform=node --target=node20 --format=cjs --outfile=dist-server/index.js --external:better-sqlite3 --alias:electron=./server/electron-shim.ts",
+    "start": "node dist-server/index.js",
     "postinstall": "electron-builder install-app-deps"
   },
   "dependencies": {
@@ -38,6 +40,7 @@
     "electron": "^32.2.0",
     "electron-builder": "^25.1.0",
     "electron-vite": "^2.3.0",
+    "esbuild": "^0.21.5",
     "typescript": "^5.6.0",
     "vite": "^5.4.0"
   }

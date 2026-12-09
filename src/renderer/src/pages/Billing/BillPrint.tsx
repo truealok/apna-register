@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import { X, Printer, Info } from 'lucide-react'
-import { api } from '../../lib/ipc'
+import { api, isDesktop } from '../../lib/ipc'
 import { useAuthStore } from '../../stores/authStore'
 import styles from './BillPrint.module.css'
 
@@ -161,6 +161,8 @@ export default function BillPrint({ bill, settings, onClose }: BillPrintProps) {
   const getQrPath = (pathString: string) => {
     if (!pathString) return ''
     const cleanPath = pathString.replace(/"/g, '').replace(/\\/g, '/')
+    // Electron prints local files directly; the web build streams them from the server.
+    if (!isDesktop()) return `/api/image?path=${encodeURIComponent(cleanPath)}`
     return `file:///${cleanPath}`
   }
 
